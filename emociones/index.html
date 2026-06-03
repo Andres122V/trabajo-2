@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>Detector de Emociones PRO 😊</title>
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet">
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+<script type="module">
+
+import {
+    FaceDetector,
+    FilesetResolver
+} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+window.FaceDetector = FaceDetector;
+window.FilesetResolver = FilesetResolver;
+
+</script>
+<style>
+body{
+    background:#f5f5f5;
+}
+
+#resultado{
+    font-weight:bold;
+    font-size:2.5rem;
+    text-align:center;
+    margin-top:20px;
+}
+
+#confianza{
+    font-size:1.3rem;
+    text-align:center;
+}
+
+canvas{
+    border-radius:10px;
+}
+</style>
+
+</head>
+
+<body>
+
+<div class="container text-center mt-4">
+
+    <h1>Detector de Emociones 😊2</h1>
+
+    <!-- NAV -->
+    <div class="mt-3 mb-3">
+
+        <a href="../index.html" class="btn btn-dark">🏠 Inicio</a>
+        <a href="../gato y perro/index.html" class="btn btn-success">🐶🐱 Gatos y Perros</a>
+
+    </div>
+
+    <div style="position:relative; display:inline-block;">
+
+    <video
+    id="video"
+    autoplay
+    playsinline
+    width="400"
+    height="400"
+    style="border-radius:10px;">
+    </video>
+
+    <canvas
+    id="overlay"
+    width="400"
+    height="400"
+    style="
+    position:absolute;
+    left:0;
+    top:0;
+    pointer-events:none;">
+    </canvas>
+
+</div>
+
+    <canvas id="canvas" width="400" height="400"></canvas>
+
+    <canvas id="otrocanvas" width="48" height="48" style="display:none;"></canvas>
+
+    <br>
+
+    
+
+    <h2 id="resultado" class="mt-3">
+    Emoción: Detectando...
+    </h2>
+
+    <h4 id="confianza">
+    Confianza: 0%
+    </h4>
+
+</div>
+
+<script>
+
+let tamano = 400;
+
+let video = document.getElementById("video");
+let canvas = document.getElementById("canvas");
+let otrocanvas = document.getElementById("otrocanvas");
+
+let ctx = canvas.getContext("2d");
+let overlay = document.getElementById("overlay");
+let overlayCtx = overlay.getContext("2d");
+
+let faceDetector = null;
+let modelo = null;
+let currentStream = null;
+let facingMode = "user";
+
+const emociones = [
+    "😠 Angry",
+    "😨 Fear",
+    "😊 Happy",
+    "😢 Sad",
+    "😲 Surprise"
+];
+
+// ================= MODELO IA =================
+async function cargarModelo(){
+
+    try{
+
+        modelo = await tf.loadLayersModel(
+            "./model/model.json"
+        );
+
+        console.log("MODELO OK");
+        console.log(modelo);
+
+    }catch(error){
+
+        console.error("ERROR MODELO:");
+        console.error(error);
+
+    }
+
+}
+async function cargarDetector(){
+
+    const filesetResolver =
+        await window.FilesetResolver.forVisionTasks(
+            "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+        );
+
+    faceDetector =
+        await window.FaceDetector.createFromOptions(
+            filesetResolver,
+            {
+                baseOptions:{
+                    modelAssetPath:
+                    "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite"
+                },
+                runningMode:"VIDEO"
+            }
+        );
+
+    console.log("MEDIAPIPE OK");
+}
+// ================= CAMARA =================
+function mostrarCamara(){
+
+    navigator.mediaDevices.getUserMedia({
+        video:{
+            width:tamano,
+            height:tamano,
+            facingMode:facingMode
+        }
+    })
+    .then(stream=>{
+
+        currentStream = stream;
+        video.srcObject = stream;
+
+        video.onloadedmetadata = () => {
+
+        console.log(
+            "VIDEO READY",
+            video.videoWidth,
+            video.videoHeight
+        );
+
+        predecir();
+    };
+
+    })
+    .catch(err=>{
+
+        alert("No se pudo acceder a la cámara");
+        console.error(err);
+
+    });
+}
+
+function cambiarCamara(){
+
+    if(currentStream){
+        currentStream.getTracks().forEach(track=>track.stop());
+    }
+
+    facingMode = facingMode === "user" ? "environment" : "user";
+
+    mostrarCamara();
+}
+
+// ================= PREDICCIÓN =================
+async function predecir(){
+
+    if(!modelo || !faceDetector){
+        requestAnimationFrame(predecir);
+        return;
+    }
+    
+    const detections =
+        faceDetector.detectForVideo(
+            video,
+            performance.now()
+        );
+
+    console.log(detections);
+
+    if(
+        !detections.detections ||
+        detections.detections.length === 0
+    ){
+        document.getElementById("resultado").innerText =
+            "No detecto ningún rostro 😶";
+
+        requestAnimationFrame(predecir);
+        return;
+    }
+
+    const face =
+        detections.detections[0];
+
+    const box =
+        face.boundingBox;
+        const scaleX =
+    overlay.width / video.videoWidth;
+
+const scaleY =
+    overlay.height / video.videoHeight;
+
+    // Limpiar dibujo anterior
+    overlayCtx.clearRect(
+        0,
+        0,
+        overlay.width,
+        overlay.height
+    );
+
+    overlayCtx.strokeStyle = "#00ff00";
+    overlayCtx.lineWidth = 3;
+
+    const ajusteX = -60; // izquierda
+const ajusteY = -40;  // abajo
+
+overlayCtx.strokeRect(
+    box.originX + ajusteX,
+    box.originY + ajusteY,
+    box.width,
+    box.height
+);
+
+    ctx.drawImage(
+    video,
+    box.originX + ajusteX,
+    box.originY + ajusteY,
+    box.width,
+    box.height,
+    0,
+    0,
+    tamano,
+    tamano
+
+    );
+    console.log(
+    "Video:",
+    video.videoWidth,
+    video.videoHeight
+);
+
+console.log(
+    "Caja:",
+    box.originX,
+    box.originY,
+    box.width,
+    box.height
+);
+
+    let ctx2 =
+    otrocanvas.getContext(
+        "2d",
+        { willReadFrequently:true }
+    );
+
+    ctx2.drawImage(
+        canvas,
+        0,
+        0,
+        48,
+        48
+    );
+
+    let imgData =
+        ctx2.getImageData(
+            0,
+            0,
+            48,
+            48
+        );
+
+    let arr = [];
+    let fila = [];
+
+    for(
+        let i=0;
+        i<imgData.data.length;
+        i+=4
+    ){
+
+        let r =
+            imgData.data[i]/255;
+
+        let g =
+            imgData.data[i+1]/255;
+
+        let b =
+            imgData.data[i+2]/255;
+
+        let gris =
+            (r+g+b)/3;
+
+        fila.push([gris]);
+
+        if(fila.length===48){
+
+            arr.push(fila);
+            fila=[];
+        }
+    }
+
+    const datos = [];
+
+for(let y=0; y<48; y++){
+
+    for(let x=0; x<48; x++){
+
+        const pos = (y * 48 + x) * 4;
+
+        const r = imgData.data[pos] / 255;
+        const g = imgData.data[pos + 1] / 255;
+        const b = imgData.data[pos + 2] / 255;
+
+        const gris = (r + g + b) / 3;
+
+        datos.push(gris);
+    }
+}
+
+let tensor = tf.tensor4d(
+    datos,
+    [1,48,48,1]
+);
+
+    let predicciones =
+        modelo.predict(tensor)
+        .dataSync();
+
+    let indice =
+        predicciones.indexOf(
+            Math.max(...predicciones)
+        );
+
+    let confianza =
+        predicciones[indice]*100;
+
+    document.getElementById("resultado").innerText =
+        "Emoción: " +
+        emociones[indice];
+
+    document.getElementById("confianza").innerText =
+        "Confianza: " +
+        confianza.toFixed(2) +
+        "%";
+
+    tensor.dispose();
+
+    requestAnimationFrame(
+        predecir
+    );
+}
+// ================= INICIO =================
+window.onload = async()=>{
+
+    await cargarModelo();
+
+    await cargarDetector();
+
+    mostrarCamara();
+};
+
+</script>
+
+</body>
+</html>
